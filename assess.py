@@ -189,7 +189,6 @@ def collect(region):
                     region,
                     "--output",
                     "json",
-                    "--no-cli-pager",
                     *args,
                 ],
                 timeout=90,

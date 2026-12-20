@@ -2,6 +2,7 @@ from datetime import datetime, timedelta, timezone
 import json
 from pathlib import Path
 import subprocess
+import shutil
 import unittest
 from unittest.mock import patch
 
@@ -12,6 +13,20 @@ from assess import assess, collect, inspect, markdown, rollback, support
 DAY = datetime(2026, 12, 20, tzinfo=timezone.utc)
 FLEET = json.loads(Path("fixtures/fleet.json").read_text())
 DOCS = list(yaml.safe_load_all(Path("fixtures/checkout.yaml").read_text()))
+
+
+REPLIES = {
+    "list-clusters": {"clusters": ["example"]},
+    "describe-cluster": {"cluster": {"version": "1.35", "status": "ACTIVE"}},
+    "list-nodegroups": {"nodegroups": ["cpu"]},
+    "describe-nodegroup": {"nodegroup": {"version": "1.35"}},
+    "list-addons": {"addons": ["dns"]},
+    "describe-addon": {"addon": {"addonVersion": "v1", "status": "ACTIVE"}},
+    "describe-addon-versions": {
+        "addons": [{"addonVersions": [{"addonVersion": "v2"}]}]
+    },
+    "list-insights": {"insights": []},
+}
 
 
 class Assessment(unittest.TestCase):
@@ -107,22 +122,9 @@ class Assessment(unittest.TestCase):
 
     @patch("assess.subprocess.check_output")
     def test_collector_read_only(self, call):
-        replies = {
-            "list-clusters": {"clusters": ["example"]},
-            "describe-cluster": {"cluster": {"version": "1.35", "status": "ACTIVE"}},
-            "list-nodegroups": {"nodegroups": ["cpu"]},
-            "describe-nodegroup": {"nodegroup": {"version": "1.35"}},
-            "list-addons": {"addons": ["dns"]},
-            "describe-addon": {"addon": {"addonVersion": "v1", "status": "ACTIVE"}},
-            "describe-addon-versions": {
-                "addons": [{"addonVersions": [{"addonVersion": "v2"}]}]
-            },
-            "list-insights": {"insights": []},
-        }
-
         def reply(args, timeout):
             self.assertIn(args[2].split("-")[0], ["list", "describe"])
-            return json.dumps(replies[args[2]])
+            return json.dumps(REPLIES[args[2]])
 
         call.side_effect = reply
         (item,) = collect("us-east-1")
@@ -144,3 +146,26 @@ class Assessment(unittest.TestCase):
             )
             self.assertEqual(record["initial"], record["recovered"])
             self.assertNotEqual(record["initial"], record["injected"])
+
+    @unittest.skipUnless(shutil.which("aws"), "AWS CLI missing")
+    def test_collector_cli_options(self):
+        # Parse the exact argument vectors locally, without credentials or network calls.
+        execute = subprocess.check_output
+        seen = set()
+
+        def skeleton(args, timeout):
+            action = args[2]
+            self.assertIn(action, REPLIES)
+            self.assertNotIn("--no-cli-pager", args)
+            output = execute(
+                args + ["--no-sign-request", "--generate-cli-skeleton", "input"],
+                timeout=timeout,
+            )
+            self.assertIsInstance(json.loads(output), dict)
+            seen.add(action)
+            return json.dumps(REPLIES[action])
+
+        with patch("assess.subprocess.check_output", side_effect=skeleton):
+            (row,) = collect("us-east-1")
+        self.assertEqual(row["target"], "1.36")
+        self.assertEqual(seen, set(REPLIES))
