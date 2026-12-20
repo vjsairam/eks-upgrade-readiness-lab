@@ -1,0 +1,65 @@
+---
+# Source: orders/templates/orders.yaml
+apiVersion: v1
+kind: Service
+metadata: {name: orders, namespace: checkout}
+spec:
+  selector: {app: orders}
+  ports:
+    - {name: http, port: 80, targetPort: 8080}
+---
+# Source: orders/templates/orders.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: orders, namespace: checkout}
+spec:
+  selector:
+    matchLabels: {app: orders}
+  template:
+    metadata:
+      labels: {app: orders}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 101
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: orders
+          image: nginx:rehearsal-11d27468bdce
+          imagePullPolicy: Never
+          command: [/bin/sh, -ec]
+          args:
+            - |
+              cat >/tmp/nginx.conf <<'NGINX'
+              pid /tmp/nginx.pid;
+              error_log stderr;
+              events {}
+              http {
+                access_log off;
+                client_body_temp_path /tmp/body;
+                proxy_temp_path /tmp/proxy;
+                fastcgi_temp_path /tmp/fastcgi;
+                uwsgi_temp_path /tmp/uwsgi;
+                scgi_temp_path /tmp/scgi;
+                server {
+                  listen 8080;
+                  location /order { return 200 "order-42-ready"; }
+                }
+              }
+              NGINX
+              exec nginx -c /tmp/nginx.conf -g 'daemon off;'
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: ["ALL"]}
+          resources:
+            limits: {cpu: 300m, memory: 96Mi}
+          readinessProbe:
+            httpGet: {port: 8080, path: /order}
+            periodSeconds: 2
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - name: tmp
+          emptyDir: {}

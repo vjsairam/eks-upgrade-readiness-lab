@@ -1,0 +1,4 @@
+[
+  {"name":"lab-1-34-example","version":"1.34","status":"ACTIVE","policy":"EXTENDED","addons":{"vpc-cni":false,"coredns":true},"nodes":["1.34"],"insights":"WARNING","validated_target":"1.35"},
+  {"name":"synthetic-checkout","version":"1.35","status":"ACTIVE","policy":"EXTENDED","addons":{"vpc-cni":true,"coredns":true,"kube-proxy":true},"nodes":["1.35"],"insights":"PASSING","validated_target":"1.36","recovery":"rehearsed","regression":"passed","previous":"1.34","upgraded_at":"2026-12-18T10:00:00Z","upgrade_kind":"manual-in-place","previous_features_compatible":true}
+]
