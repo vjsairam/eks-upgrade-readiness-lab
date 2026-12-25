@@ -1,5 +1,6 @@
 from datetime import datetime, timedelta, timezone
 import json
+import os
 from pathlib import Path
 import subprocess
 import shutil
@@ -26,6 +27,18 @@ REPLIES = {
         "addons": [{"addonVersions": [{"addonVersion": "v2"}]}]
     },
     "list-insights": {"insights": []},
+}
+
+# The CLI skeleton accepts calls with required options missing, so check them here.
+REQUIRED = {
+    "list-clusters": set(),
+    "describe-cluster": {"--name"},
+    "list-nodegroups": {"--cluster-name"},
+    "describe-nodegroup": {"--cluster-name", "--nodegroup-name"},
+    "list-addons": {"--cluster-name"},
+    "describe-addon": {"--cluster-name", "--addon-name"},
+    "describe-addon-versions": {"--addon-name", "--kubernetes-version"},
+    "list-insights": {"--cluster-name"},
 }
 
 
@@ -124,6 +137,7 @@ class Assessment(unittest.TestCase):
     def test_collector_read_only(self, call):
         def reply(args, timeout):
             self.assertIn(args[2].split("-")[0], ["list", "describe"])
+            self.assertLessEqual(REQUIRED[args[2]], set(args))
             return json.dumps(REPLIES[args[2]])
 
         call.side_effect = reply
@@ -151,6 +165,12 @@ class Assessment(unittest.TestCase):
     def test_collector_cli_options(self):
         # Parse the exact argument vectors locally, without credentials or network calls.
         execute = subprocess.check_output
+        env = {
+            "PATH": os.environ["PATH"],
+            "AWS_CONFIG_FILE": os.devnull,
+            "AWS_SHARED_CREDENTIALS_FILE": os.devnull,
+            "AWS_EC2_METADATA_DISABLED": "true",
+        }
         seen = set()
 
         def skeleton(args, timeout):
@@ -160,6 +180,7 @@ class Assessment(unittest.TestCase):
             output = execute(
                 args + ["--no-sign-request", "--generate-cli-skeleton", "input"],
                 timeout=timeout,
+                env=env,
             )
             self.assertIsInstance(json.loads(output), dict)
             seen.add(action)
